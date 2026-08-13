@@ -1,0 +1,38 @@
+# Knowledge Keeper — local infrastructure
+#
+# Day-to-day dev:   docker compose up -d          (Postgres only; Ollama runs on your host —
+#                                                  faster, uses your Mac/GPU acceleration)
+# Stranger mode:    docker compose --profile bundled up -d
+#                                                 (also runs Ollama in a container, for people
+#                                                  who don't have it installed)
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: keeper-postgres
+    environment:
+      POSTGRES_DB: keeper
+      POSTGRES_USER: keeper
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-keeper-dev-only}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keeper -d keeper"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: keeper-ollama
+    profiles: ["bundled"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+
+volumes:
+  pgdata:
+  ollama-models:

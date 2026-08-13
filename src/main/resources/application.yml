@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: knowledge-keeper
+
+  ai:
+    ollama:
+      # Everything AI-related goes to this address and nowhere else.
+      # Overridable via env var for the bundled/container setup.
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        options:
+          model: qwen3
+          temperature: 0.7
+      embedding:
+        options:
+          model: nomic-embed-text   # not used until Phase 1, configured now
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
