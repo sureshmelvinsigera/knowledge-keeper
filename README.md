@@ -1,93 +1,120 @@
 # Knowledge Keeper 🧠
 
-> A personal knowledge agent built with **Java + Spring AI** — a master orchestrator and specialized sub-agents that turn your private documents (Proton Drive, local folders) into a searchable, time-aware second brain.
+> Private RAG in a zero-egress environment: a Java + Spring AI agent system that turns confidential documents into a searchable, **time-aware**, citation-backed assistant — with zero data leaving the machine by default.
 
-*Working title — rename freely.*
+**The deployment problem this demonstrates:** every organization wants AI over its private documents; almost none can ship those documents to a cloud API. Hospitals, banks, law firms, and government teams all ask the same question — *"how do we get LLM value when our data can't leave the boundary?"* Knowledge Keeper is a working answer, built and documented like a customer engagement: local inference, local embeddings, local vector store, cited answers, and an evaluation harness that proves retrieval quality instead of asserting it.
 
-## Why this exists
+The "customer" here is a real confidentiality-constrained user (a Proton Drive user — me), but the architecture is the one an enterprise deployment would use.
 
-Cloud AI assistants are great, but pointing one at your **private** knowledge base means shipping your notes, meeting minutes, and documents to someone else's servers. This project keeps everything local: your files stay in end-to-end-encrypted storage (Proton Drive) or on disk, embeddings live in your own Postgres, and the LLM can run entirely on your machine via Ollama.
+## What it does
 
-It also answers a question generic RAG demos can't:
-
-> *"How has our thinking on the payment service changed between last year's meetings and the ones from two weeks ago?"*
-
-Time-aware retrieval is a first-class feature, not an afterthought.
+- **Ask questions, get cited answers** — "what did we decide about JWT rotation?" → the decision, when it was made, when it was amended, with 📎 links to the source documents.
+- **Time-aware retrieval** — every chunk carries a `docDate` extracted from the *content* (not file mtime, which lies). "Minutes from around this time last year" becomes a date-filtered vector search. Vanilla RAG fails exactly here; this doesn't.
+- **Then-vs-now comparison** — `compareOverTime(topic, periodA, periodB)` runs two filtered retrievals and synthesizes what changed: *"how has our thinking on the payment service shifted over 12 months?"*
+- **Version history** — updated documents don't overwrite the past. Superseded chunks are kept and marked, so both "what's current?" and "what did this say in January?" answer correctly.
+- **Zero-egress by default** — Ollama for chat + embeddings, pgvector for storage. The default configuration makes no network calls to any AI provider. Cloud "smart mode" is an explicit opt-in profile — the same conversation an FDE has with every CISO.
 
 ## Architecture
 
+A deliberately **single Spring Boot application** (modular monolith — agents as modules, not microservices): right-sized for the problem, honest about what a first deployment should be.
+
 ```mermaid
 flowchart TD
-    U[You · chat UI] --> O[Master orchestrator<br/>routes via tool calling]
-    O --> I[Ingestion agent<br/>sync · parse · chunk]
-    O --> Q[Knowledge Q&A agent<br/>RAG over your notes]
-    O --> C[Curator agent<br/>tags · links · summaries]
-    PD[(Proton Drive<br/>CLI or sync folder)] --> I
-    I --> VS[(Vector store<br/>pgvector + embeddings)]
+    U["You · chat UI"] --> O["Master orchestrator<br/>routes via tool calling"]
+    O --> I["Ingestion agent<br/>sync · parse · chunk · date-extract"]
+    O --> Q["Knowledge Q&A agent<br/>filtered RAG + citations"]
+    O --> C["Curator agent<br/>tags · links · summaries"]
+    PD[("Proton Drive<br/>sync folder or CLI")] --> I
+    I --> VS[("pgvector<br/>chunks + metadata + versions")]
     Q --> VS
     C --> VS
+    E["Eval harness · Python<br/>golden questions → retrieval scores"] -.-> Q
 ```
 
 | Component | Responsibility |
 |---|---|
-| **Master orchestrator** | Single `ChatClient` whose registered `@Tool`s *are* the sub-agents. The LLM decides which specialist to invoke. Conversation memory via `MessageChatMemoryAdvisor`. |
-| **Ingestion agent** | Watches the source folder, parses documents (Apache Tika), chunks, extracts real document dates, embeds, and upserts into pgvector with rich metadata. |
-| **Knowledge Q&A agent** | RAG with metadata filtering — semantic search scoped by date ranges, doc types, and version status. Answers with citations to source files. |
-| **Curator agent** | Async background worker: summaries, tags, cross-links between documents. Turns a pile of files into a knowledge graph over time. |
-| **Storage backend** | Pluggable: local sync folder (default), Proton Drive CLI, or rclone. Proton is *a* backend, not a hard dependency. |
-
-## Key features
-
-- 🕐 **Time-aware retrieval** — every chunk carries `docDate` (extracted from content, not just file mtime). "Minutes from around this time last year" becomes a filtered vector search.
-- 🔀 **Then-vs-now comparison** — a `compareOverTime(topic, periodA, periodB)` tool runs two filtered retrievals and synthesizes what changed.
-- 📚 **Version history** — updated documents don't overwrite the past. Old chunks are marked `supersededAt`, so the system answers both "what's the current status?" and "what did this doc say in January?" (Bonus: Proton Drive itself keeps no version history — this store becomes it.)
-- 🔒 **Private by default** — local LLM via Ollama, local embeddings, local vector store. Cloud models are an opt-in "smart mode."
-- 🔌 **Pluggable storage** — `StorageBackend` interface with sync-folder, Proton CLI, and rclone implementations.
+| **Master orchestrator** | Single `ChatClient` whose registered `@Tool`s *are* the sub-agents; the LLM routes intent. Conversation memory via `MessageChatMemoryAdvisor`. |
+| **Ingestion agent** | Watches the source folder; Tika parses (PDF/docx/md/HTML); LLM extracts the true document date; chunks, embeds, upserts with metadata (`docDate`, `docType`, `version`, hash). Change detection via content hashes. |
+| **Knowledge Q&A agent** | RAG with metadata filter expressions — date ranges, doc types, version status. Every answer cites sources. Includes `compareOverTime` and `listRecentDocuments` (recency is a SQL problem, not a similarity problem). |
+| **Curator agent** | Async: summaries, tags, cross-links between documents. Turns a pile of files into a navigable knowledge base over time. |
+| **Storage backend** | Pluggable `StorageBackend`: local sync folder (default), Proton Drive CLI, rclone. The source system is an adapter, not a dependency. |
+| **Eval harness** | **Python.** Golden question set with expected source documents; scores retrieval precision/recall and citation accuracy against the running system. Quality is measured, not vibes. |
 
 ## Tech stack
 
-- Java 21, Spring Boot 3.x, **Spring AI 1.x**
-- Postgres + **pgvector** (vector store + metadata + version history)
-- **Apache Tika** (PDF, docx, markdown, HTML parsing)
-- **Ollama** for local chat + embedding models <!-- TODO: confirm model choice, e.g. qwen3 + nomic-embed-text -->
-- Docker Compose for one-command infrastructure
-- Build: <!-- TODO: Maven or Gradle -->
+- **Java 21, Spring Boot 4.1, Spring AI 2.0** (Maven)
+- **Postgres + pgvector** — chunks, metadata, version history in one store
+- **Apache Tika** — document parsing
+- **Ollama** — `qwen3` for chat/routing, `nomic-embed-text` for embeddings (both local); cloud smart-mode profile optional
+- **Python 3.12** — evaluation harness (`evals/`)
+- **Docker Compose** — one-command infrastructure
 
 ## Getting started
 
-> ⚠️ Under construction — the goal is that a stranger can run this in under 10 minutes.
+Prereqs: Java 21, Docker, [Ollama](https://ollama.com) with models pulled:
 
 ```bash
-git clone <this repo>
-docker compose up -d        # Postgres + pgvector, Ollama
-# TODO: build & run instructions
+ollama pull qwen3
+ollama pull nomic-embed-text
 ```
 
-No Proton account needed to try it: the repo ships with `sample-vault/` — fake meeting minutes and notes spanning 18 months — so the time-travel features are demoable out of the box.
+Run:
 
-**Never ingest real private data into a committed database or fixture.** See [Privacy notes](#privacy-notes).
+```bash
+git clone git@github.com:sureshmelvinsigera/knowledge-keeper.git
+cd knowledge-keeper
+cp .env.example .env            # set your own POSTGRES_PASSWORD
+docker compose up -d            # Postgres + pgvector
+./mvnw spring-boot:run
+```
+
+Say hello:
+
+```bash
+curl -s localhost:8080/api/v1/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message": "In one sentence, what is RAG?"}'
+```
+
+First call takes ~10–30s while Ollama loads the model; fast afterwards. No Ollama installed? `docker compose --profile bundled up -d` runs it in a container instead (slower on macOS — no GPU passthrough).
+
+Coming soon: `sample-vault/` — 18 months of synthetic meeting minutes and notes, so time-aware search and compare-over-time are demoable without any private data.
+
+**Never ingest real private data into a committed database or fixture.** Real vaults are git-ignored; see [Privacy notes](#privacy-notes).
+
+## Evaluation
+
+`evals/` (Python) will hold a golden set: questions → expected source documents → expected date scopes. The harness queries the running system and reports retrieval precision/recall, citation accuracy, and temporal correctness. Scores tracked per commit — regressions in retrieval quality fail loudly, the way an FDE has to prove an engagement works before the customer signs off.
+
+## Demo
+
+*(Placeholder until Phase 5)* — 2–3 minute video: the problem in one sentence, live cited Q&A, a compare-over-time question, and the proof of the claim — locally, the network tab showing zero egress; deployed (Phase 8), the VPC route table showing there is no route out.
 
 ## Roadmap
 
-Built in phases; each phase is a working milestone.
+Each phase ships something working. Demo and evals are **core phases, not stretch** — this project is done when it demos, not when it compiles.
 
-- [ ] **Phase 0 — Foundations**: Spring Boot skeleton, docker-compose (pgvector + Ollama), first `ChatClient` call
-- [ ] **Phase 1 — ETL pipeline**: folder watcher → Tika → chunking → embeddings → pgvector, with change detection via content hashes
-- [ ] **Phase 2 — RAG Q&A**: `QuestionAnswerAdvisor` wired to the vector store, cited answers
-- [ ] **Phase 3 — Agents**: search as `@Tool`s with date filters, `listRecentDocuments`, master orchestrator with memory
-- [ ] **Phase 4 — Advanced**: versioned chunks, `compareOverTime`, curator agent, Proton Drive CLI backend
-- [ ] **Stretch**: web UI, knowledge-graph visualization, scheduled digest emails
+- [x] **Phase 0 — Foundations**: Spring Boot 4.1 + Spring AI 2.0 skeleton, compose (pgvector), first `ChatClient` call against local Ollama
+- [ ] **Phase 1 — ETL**: folder watcher → Tika → LLM date extraction → chunking → embeddings → pgvector, hash-based change detection
+- [ ] **Phase 2 — RAG Q&A**: `QuestionAnswerAdvisor` + metadata filters, cited answers
+- [ ] **Phase 3 — Agents**: tools with date filters, `compareOverTime`, `listRecentDocuments`, orchestrator with memory
+- [ ] **Phase 4 — Versioning & curator**: superseded-chunk model, async summaries/tags/links
+- [ ] **Phase 5 — UI & demo**: clean web chat UI (citations rendered, sources clickable), demo video + GIFs
+- [ ] **Phase 6 — Evals (Python)**: golden set, harness, per-commit scores
+- [ ] **Phase 7 — Write-up**: case study post — *"Private RAG in a zero-egress environment"* — written as an engagement report
+- [ ] **Phase 8 — Customer-VPC deployment**: Terraform a private AWS VPC (no internet gateway on app subnets — egress impossible by construction); full stack on one EC2 instance, models staged before lockdown; SSM Session Manager access only; secrets in Parameter Store via instance IAM role; spin-up/tear-down, ~$12/mo only while running
+- [ ] **Stretch**: Proton Drive CLI backend, knowledge-graph view, weekly digest, smart-mode profile
 
 ## Design decisions
 
-Recorded in [`DECISIONS.md`](DECISIONS.md) — why sync-folder before CLI, why pgvector over a dedicated vector DB, why versioning over replace-on-update, and more.
+Recorded in [`DECISIONS.md`](DECISIONS.md) as they're made: why a modular monolith over microservices · why Boot 4.1 + Spring AI 2.0 for a greenfield start · why local models are the default and cloud is opt-in · why models run native in dev but containerized on GPU servers · why document dates come from content, not mtime · why recency queries bypass vector search · why evals live in Python.
 
 ## Privacy notes
 
-- The `sample-vault/` is synthetic. Real vaults are git-ignored.
-- Database dumps, embedding caches, and test fixtures must never contain personal content.
-- Default configuration makes zero network calls to AI providers (Ollama only).
+- `sample-vault/` is synthetic; real vaults are git-ignored (`vault/` from day one).
+- DB dumps, embedding caches, and test fixtures must never contain personal content.
+- Default configuration makes **zero** network calls to AI providers. The cloud profile exists, is off, and says so.
 
 ## License
 
-MIT <!-- TODO: confirm -->
+MIT
