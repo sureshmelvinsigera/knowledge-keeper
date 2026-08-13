@@ -1,4 +1,4 @@
-package academy.javapro.knowledgekeeper.chat.controller;
+package academy.javapro.knowledgekeeper.chat;
 
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.web.bind.annotation.PostMapping;

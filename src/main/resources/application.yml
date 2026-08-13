@@ -2,10 +2,22 @@ spring:
   application:
     name: knowledge-keeper
 
+  # Phase 1: Postgres connection (pgvector lives inside this DB)
+  datasource:
+    url: jdbc:postgresql://localhost:5432/keeper
+    username: keeper
+    password: ${POSTGRES_PASSWORD:keeper-dev-only}
+
+  # Run resources/schema.sql at startup (our ingested_files bookkeeping table)
+  sql:
+    init:
+      mode: always
+
   ai:
     ollama:
       # Everything AI-related goes to this address and nowhere else.
-      # Overridable via env var for the bundled/container setup.
+      # (Redundant with the starter's default on purpose: in this project,
+      # this line is the zero-egress statement.)
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
       chat:
         options:
@@ -13,7 +25,21 @@ spring:
           temperature: 0.7
       embedding:
         options:
-          model: nomic-embed-text   # not used until Phase 1, configured now
+          model: nomic-embed-text
+
+    # Phase 1: vector store
+    vectorstore:
+      pgvector:
+        initialize-schema: true        # creates the vector_store table + index
+        dimensions: 768                # nomic-embed-text output size — must match the model
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+
+# Our own namespace, bound to IngestionProperties
+keeper:
+  ingestion:
+    vault-path: ${VAULT_PATH:./sample-vault}
+    scan-interval: PT30S
 
 server:
   port: 8080
