@@ -49,3 +49,9 @@ management:
     web:
       exposure:
         include: health,info
+
+logging:
+  level:
+    # Phase 2: shows the actual augmented prompt (your chunks stapled to your
+    # question) that gets sent to the model. Turn to INFO once the magic is believed.
+    org.springframework.ai.chat.client.advisor: DEBUG

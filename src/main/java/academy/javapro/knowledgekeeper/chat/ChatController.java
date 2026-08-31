@@ -1,18 +1,23 @@
 package academy.javapro.knowledgekeeper.chat;
 
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
+import org.springframework.ai.chat.client.advisor.vectorstore.QuestionAnswerAdvisor;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Phase 0: prove the app can talk to a local LLM, end to end, offline.
+ * Phase 2: the RAG wire.
  *
- * In later phases this controller barely changes — what grows is what we
- * attach to the ChatClient (tools, RAG advisors, memory). That's the core
- * Spring AI idea: the ChatClient is the fixed seam; capability is added
- * around it, not into it.
+ * The request/response contract is unchanged. What changed is the advisor
+ * chain on the ChatClient: before each call, QuestionAnswerAdvisor embeds
+ * the question (same nomic model as ingestion), retrieves the nearest
+ * chunks from pgvector, and injects them into the prompt as context.
+ * The model answers from YOUR documents — Retrieval-Augmented Generation.
  */
 @RestController
 @RequestMapping("/api/v1/chat")
@@ -20,18 +25,22 @@ class ChatController {
 
     private final ChatClient chatClient;
 
-    /**
-     * Spring AI's Ollama starter auto-configures a ChatClient.Builder
-     * pointed at spring.ai.ollama.* — we never construct a model by hand.
-     * Swapping Ollama for a cloud provider later = dependency + yml change;
-     * this class would not change at all.
-     */
-    ChatController(ChatClient.Builder builder) {
+    ChatController(ChatClient.Builder builder, VectorStore vectorStore) {
         this.chatClient = builder
                 .defaultSystem("""
-                        You are Knowledge Keeper, a private assistant that will soon \
-                        answer questions about the user's own documents. For now, you \
-                        answer general questions, concisely.""")
+                        You are Knowledge Keeper, a private assistant that answers questions \
+                        about the user's own documents. Answer ONLY from the provided context. \
+                        Always name the source file(s) you used (the 'source' metadata of the \
+                        context). If the context does not contain the answer, say so plainly — \
+                        never invent decisions, dates, or facts.""")
+                .defaultAdvisors(
+                        QuestionAnswerAdvisor.builder(vectorStore)
+                                .searchRequest(SearchRequest.builder()
+                                        .topK(4)                  // hand the model the 4 best chunks
+                                        .similarityThreshold(0.5) // drop weak matches entirely
+                                        .build())
+                                .build(),
+                        new SimpleLoggerAdvisor())   // DEBUG-logs the augmented prompt: see the machinery
                 .build();
     }
 
