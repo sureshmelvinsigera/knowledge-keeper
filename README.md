@@ -68,17 +68,17 @@ docker compose up -d            # Postgres + pgvector
 ./mvnw spring-boot:run
 ```
 
-Say hello:
+Ask it something it *couldn't* know without your documents:
 
 ```bash
 curl -s localhost:8080/api/v1/chat \
   -H "Content-Type: application/json" \
-  -d '{"message": "In one sentence, what is RAG?"}'
+  -d '{"message": "What did we decide about JWT rotation?"}'
 ```
 
-First call takes ~10–30s while Ollama loads the model; fast afterwards. No Ollama installed? `docker compose --profile bundled up -d` runs it in a container instead (slower on macOS — no GPU passthrough).
+It answers from the vault — the quarterly-rotation decision, the August amendment, sources cited. First call takes ~10–30s while Ollama loads the model; fast afterwards. No Ollama installed? `docker compose --profile bundled up -d` runs it in a container instead (slower on macOS — no GPU passthrough).
 
-Coming soon: `sample-vault/` — 18 months of synthetic meeting minutes and notes, so time-aware search and compare-over-time are demoable without any private data.
+The repo ships with **`sample-vault/`** — synthetic design docs and meeting notes spanning Aug 2025 → Aug 2026 — so cited Q&A and (soon) compare-over-time are demoable without any private data. Point `keeper.ingestion.vault-path` at your own folder to make it yours; the scanner picks up new and changed files within 30 seconds.
 
 **Never ingest real private data into a committed database or fixture.** Real vaults are git-ignored; see [Privacy notes](#privacy-notes).
 
@@ -88,15 +88,15 @@ Coming soon: `sample-vault/` — 18 months of synthetic meeting minutes and note
 
 ## Demo
 
-*(Placeholder until Phase 5)* — 2–3 minute video: the problem in one sentence, live cited Q&A, a compare-over-time question, and the proof of the claim — locally, the network tab showing zero egress; deployed (Phase 8), the VPC route table showing there is no route out.
+**In progress** — the before/after pair is already real: the same question ("what did we decide about JWT rotation?") answered generically *before* the RAG wire and answered from the vault, with citations, *after* — transcripts live in [`demo/`](demo/). The 2–3 minute video lands with Phase 5: the problem in one sentence, live cited Q&A, a compare-over-time question, and the proof of the claim — locally, the network tab showing zero egress; deployed (Phase 8), the VPC route table showing there is no route out.
 
 ## Roadmap
 
 Each phase ships something working. Demo and evals are **core phases, not stretch** — this project is done when it demos, not when it compiles.
 
 - [x] **Phase 0 — Foundations**: Spring Boot 4.1 + Spring AI 2.0 skeleton, compose (pgvector), first `ChatClient` call against local Ollama
-- [ ] **Phase 1 — ETL**: folder watcher → Tika → LLM date extraction → chunking → embeddings → pgvector, hash-based change detection
-- [ ] **Phase 2 — RAG Q&A**: `QuestionAnswerAdvisor` + metadata filters, cited answers
+- [x] **Phase 1 — ETL**: scheduled vault scanner → Tika → chunking → embeddings → pgvector, hash-based change detection (`doc_date` from filename for now; LLM date extraction from content is a planned upgrade)
+- [x] **Phase 2 — RAG Q&A**: `QuestionAnswerAdvisor` over pgvector — answers grounded in the vault, sources cited, honest "not in my documents" under absence (metadata date filters arrive with the Phase 3 tools)
 - [ ] **Phase 3 — Agents**: tools with date filters, `compareOverTime`, `listRecentDocuments`, orchestrator with memory
 - [ ] **Phase 4 — Versioning & curator**: superseded-chunk model, async summaries/tags/links
 - [ ] **Phase 5 — UI & demo**: clean web chat UI (citations rendered, sources clickable), demo video + GIFs
