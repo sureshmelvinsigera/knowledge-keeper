@@ -73,3 +73,28 @@ Recorded as they're made. Each entry: the decision, the alternatives considered,
 **Decision:** Re-ingesting a changed file deletes its old chunks and inserts new ones. No version history is kept yet.
 
 **Why:** Version history (keeping superseded chunks so "what did this say in January?" is answerable) is real complexity — schema changes, retrieval logic that needs to distinguish current from superseded, UI implications. Phase 1's job was proving the ETL pipeline end-to-end; bolting on versioning before that pipeline was solid would have meant debugging two hard things at once. Versioning is deliberately deferred to Phase 4, once ingestion itself is trusted.
+
+---
+
+## Keep superseded chunks instead of overwriting (Phase 4)
+
+**Decision:** Every chunk has `version` and `status` (`current` | `superseded`). Re-ingesting a changed file writes the new version first, then marks older chunks superseded. Retrieval filters on `status = current` unless `includeHistory` is set.
+
+**Why:** "What's current?" and "what did this say in January?" are both real questions, and overwriting makes the second unanswerable. Writing the new version before retiring the old one means a failed embedding run never leaves a file with no live chunks. Chunks ingested before Phase 4 are backfilled as version 1 / current at startup.
+
+---
+
+## Retrieval in the controller, not in an advisor
+
+**Decision:** `ChatController` runs the vector search itself and returns the retrieved chunks as structured `sources`, instead of delegating to `QuestionAnswerAdvisor`.
+
+**Why:** Citations should be an API contract, not something the model is asked to format. Returning the exact chunks handed to the model lets the UI render clickable citations and lets the eval harness score retrieval without parsing prose. It also lets the endpoint answer "not in your documents" deterministically (no hits → no model call).
+
+---
+
+## Curator is async and best-effort
+
+**Decision:** Summaries, tags and related-document links are produced by an `@Async` event listener after ingestion, and failures are logged and dropped.
+
+**Why:** Curation is an enhancement to navigation, not part of correctness. A slow or malformed model response must never block ingestion or break chat.
+

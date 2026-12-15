@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knowledge Keeper</title>
+<style>
+  :root { --bg:#f6f5f2; --panel:#fff; --ink:#1d2327; --muted:#6b7378; --line:#e3e1db; --accent:#1f5f5b; --accent-soft:#e3f0ee; --warn:#8a5a00; --warn-soft:#fbf1dc; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); height:100vh; display:grid; grid-template-columns: 280px 1fr 340px; }
+  aside, main { min-height:0; display:flex; flex-direction:column; }
+  aside { background:var(--panel); border-right:1px solid var(--line); }
+  #viewer { border-right:0; border-left:1px solid var(--line); }
+  h1 { font-size:16px; margin:0; padding:16px; border-bottom:1px solid var(--line); }
+  h1 small { display:block; font-weight:400; color:var(--muted); font-size:12px; margin-top:2px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0; padding:14px 16px 6px; }
+  .scroll { overflow:auto; flex:1; min-height:0; }
+  .doc { padding:10px 16px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .doc:hover { background:var(--accent-soft); }
+  .doc b { display:block; font-size:13px; word-break:break-all; }
+  .doc p { margin:4px 0; font-size:12px; color:var(--muted); }
+  .tag { display:inline-block; font-size:11px; background:var(--accent-soft); color:var(--accent); border-radius:10px; padding:1px 8px; margin:2px 4px 0 0; }
+  #log { padding:20px; }
+  .msg { max-width:720px; margin:0 auto 18px; }
+  .who { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:3px; }
+  .bubble { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; white-space:pre-wrap; }
+  .user .bubble { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .sources { margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; }
+  .cite { font:inherit; font-size:12px; background:var(--accent-soft); color:var(--accent); border:1px solid #c6dedb; border-radius:14px; padding:3px 10px; cursor:pointer; }
+  .cite:hover { background:#d3e8e5; }
+  .cite.old { background:var(--warn-soft); color:var(--warn); border-color:#ecd9a8; }
+  form { border-top:1px solid var(--line); background:var(--panel); padding:12px 20px; }
+  .row { display:flex; gap:8px; max-width:720px; margin:0 auto; }
+  .opts { display:flex; gap:12px; align-items:center; flex-wrap:wrap; max-width:720px; margin:8px auto 0; font-size:12px; color:var(--muted); }
+  input[type=text], input[type=date] { font:inherit; padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  input[type=text] { flex:1; }
+  input[type=date] { font-size:12px; padding:4px 6px; }
+  button.send { font:inherit; padding:9px 18px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button.send:disabled { opacity:.5; cursor:wait; }
+  pre { margin:0; padding:14px 16px; white-space:pre-wrap; word-break:break-word; font:13px/1.55 ui-monospace,Menlo,Consolas,monospace; }
+  #viewerTitle { padding:10px 16px; font-size:13px; font-weight:600; border-bottom:1px solid var(--line); word-break:break-all; }
+  .empty { color:var(--muted); padding:16px; font-size:13px; }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; } aside { display:none; } }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Knowledge Keeper<small>private · local · cited</small></h1>
+  <h2>Library</h2>
+  <div class="scroll" id="library"><div class="empty">Loading…</div></div>
+</aside>
+
+<main>
+  <div class="scroll" id="log">
+    <div class="msg"><div class="who">Knowledge Keeper</div>
+      <div class="bubble">Ask a question about your documents. Answers cite their sources — click a citation to read the document. Use the date range to ask about a specific period, or “include history” to search earlier versions.</div></div>
+  </div>
+  <form id="form">
+    <div class="row">
+      <input type="text" id="q" placeholder="What did we decide about JWT rotation?" autocomplete="off" required>
+      <button class="send" id="send" type="submit">Ask</button>
+    </div>
+    <div class="opts">
+      <label>From <input type="date" id="from"></label>
+      <label>To <input type="date" id="to"></label>
+      <label><input type="checkbox" id="history"> include history (superseded versions)</label>
+    </div>
+  </form>
+</main>
+
+<aside id="viewer">
+  <div id="viewerTitle">Document</div>
+  <div class="scroll"><pre id="viewerBody">Select a citation or a library entry.</pre></div>
+</aside>
+
+<script>
+const $ = id => document.getElementById(id);
+const log = $('log');
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;   // textContent only: model output is never parsed as HTML
+  return e;
+}
+
+function addMessage(role, text, sources) {
+  const m = el('div', 'msg ' + role);
+  m.append(el('div', 'who', role === 'user' ? 'You' : 'Knowledge Keeper'));
+  m.append(el('div', 'bubble', text));
+  if (sources && sources.length) {
+    const box = el('div', 'sources');
+    for (const s of sources) {
+      const b = el('button', 'cite' + (s.status === 'superseded' ? ' old' : ''),
+        '📎 ' + s.path + ' · v' + s.version + (s.status === 'superseded' ? ' (superseded)' : '') + ' · ' + s.docDate);
+      b.type = 'button';
+      b.title = s.snippet || '';
+      b.onclick = () => openDocument(s.path);
+      box.append(b);
+    }
+    m.append(box);
+  }
+  log.append(m);
+  log.scrollTop = log.scrollHeight;
+}
+
+async function openDocument(path) {
+  $('viewerTitle').textContent = path;
+  $('viewerBody').textContent = 'Loading…';
+  try {
+    const r = await fetch('/api/v1/documents?path=' + encodeURIComponent(path));
+    $('viewerBody').textContent = r.ok ? await r.text() : 'Preview not available (' + r.status + ').';
+  } catch (e) {
+    $('viewerBody').textContent = 'Could not load document.';
+  }
+}
+
+$('form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const message = $('q').value.trim();
+  if (!message) return;
+  addMessage('user', message);
+  $('q').value = '';
+  $('send').disabled = true;
+  try {
+    const r = await fetch('/api/v1/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message,
+        from: $('from').value || null,
+        to: $('to').value || null,
+        includeHistory: $('history').checked
+      })
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    addMessage('assistant', data.reply, data.sources);
+  } catch (e) {
+    addMessage('assistant', 'Something went wrong: ' + e.message);
+  } finally {
+    $('send').disabled = false;
+    $('q').focus();
+  }
+});
+
+async function loadLibrary() {
+  const lib = $('library');
+  lib.textContent = '';
+  try {
+    const [files, curated] = await Promise.all([
+      fetch('/api/v1/ingestion/files').then(r => r.json()),
+      fetch('/api/v1/curator/documents').then(r => r.json()).catch(() => [])
+    ]);
+    const byPath = Object.fromEntries(curated.map(c => [c.path, c]));
+    if (!files.length) { lib.append(el('div', 'empty', 'No documents ingested yet.')); return; }
+    for (const f of files) {
+      const c = byPath[f.path];
+      const d = el('div', 'doc');
+      d.append(el('b', null, f.path));
+      d.append(el('p', null, c ? c.summary : 'v' + f.version + ' · ' + f.chunkCount + ' chunks · curation pending'));
+      (c ? c.tags : []).forEach(t => d.append(el('span', 'tag', t)));
+      d.onclick = () => openDocument(f.path);
+      lib.append(d);
+    }
+  } catch (e) {
+    lib.append(el('div', 'empty', 'Could not load library.'));
+  }
+}
+loadLibrary();
+setInterval(loadLibrary, 30000);
+</script>
+</body>
+</html>

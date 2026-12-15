@@ -68,7 +68,7 @@ docker compose up -d            # Postgres + pgvector
 ./mvnw spring-boot:run
 ```
 
-Ask it something it *couldn't* know without your documents:
+Open **http://localhost:8080** for the chat UI, or ask it something it *couldn't* know without your documents:
 
 ```bash
 curl -s localhost:8080/api/v1/chat \
@@ -76,7 +76,7 @@ curl -s localhost:8080/api/v1/chat \
   -d '{"message": "What did we decide about JWT rotation?"}'
 ```
 
-It answers from the vault — the quarterly-rotation decision, the August amendment, sources cited. First call takes ~10–30s while Ollama loads the model; fast afterwards. No Ollama installed? `docker compose --profile bundled up -d` runs it in a container instead (slower on macOS — no GPU passthrough).
+It answers from the vault — the quarterly-rotation decision, the August amendment — and returns a structured `sources` list (path, date, version, status). Optional request fields: `from`/`to` (yyyy-MM-dd) to scope by document date, and `includeHistory` to also search superseded versions. First call takes ~10–30s while Ollama loads the model; fast afterwards. No Ollama installed? `docker compose --profile bundled up -d` runs it in a container instead (slower on macOS — no GPU passthrough).
 
 The repo ships with **`sample-vault/`** — synthetic design docs and meeting notes spanning Aug 2025 → Aug 2026 — so cited Q&A and (soon) compare-over-time are demoable without any private data. Point `keeper.ingestion.vault-path` at your own folder to make it yours; the scanner picks up new and changed files within 30 seconds.
 
@@ -84,7 +84,12 @@ The repo ships with **`sample-vault/`** — synthetic design docs and meeting no
 
 ## Evaluation
 
-`evals/` (Python) will hold a golden set: questions → expected source documents → expected date scopes. The harness queries the running system and reports retrieval precision/recall, citation accuracy, and temporal correctness. Scores tracked per commit — regressions in retrieval quality fail loudly, the way an FDE has to prove an engagement works before the customer signs off.
+`evals/` (Python) holds a golden set: questions → expected source documents → expected date scopes. The harness queries the running system and reports retrieval precision/recall, citation accuracy, and temporal correctness; `--record` appends scores per commit and `--min-pass-rate` gates CI-style. See [`evals/README.md`](evals/README.md).
+
+```bash
+python evals/run_evals.py --record
+python -m pytest evals/tests
+```
 
 ## Demo
 
@@ -98,10 +103,10 @@ Each phase ships something working. Demo and evals are **core phases, not stretc
 - [x] **Phase 1 — ETL**: scheduled vault scanner → Tika → chunking → embeddings → pgvector, hash-based change detection (`doc_date` from filename for now; LLM date extraction from content is a planned upgrade)
 - [x] **Phase 2 — RAG Q&A**: `QuestionAnswerAdvisor` over pgvector — answers grounded in the vault, sources cited, honest "not in my documents" under absence (metadata date filters arrive with the Phase 3 tools)
 - [ ] **Phase 3 — Agents**: tools with date filters, `compareOverTime`, `listRecentDocuments`, orchestrator with memory
-- [ ] **Phase 4 — Versioning & curator**: superseded-chunk model, async summaries/tags/links
-- [ ] **Phase 5 — UI & demo**: clean web chat UI (citations rendered, sources clickable), demo video + GIFs
-- [ ] **Phase 6 — Evals (Python)**: golden set, harness, per-commit scores
-- [ ] **Phase 7 — Write-up**: case study post — *"Private RAG in a zero-egress environment"* — written as an engagement report
+- [~] **Phase 4 — Versioning & curator**: superseded-chunk model, async summaries/tags/links — *code written; not yet compiled or run against Postgres/Ollama*
+- [~] **Phase 5 — UI & demo**: web chat UI with structured, clickable citations (`/`), date range + history toggle — *UI verified against a stub backend; demo video/GIFs not recorded, shot list in [`docs/DEMO.md`](docs/DEMO.md)*
+- [~] **Phase 6 — Evals (Python)**: golden set, harness, scoring unit tests + CI, per-commit history (`evals/`) — *scoring tests pass; no full run against the live system yet*
+- [~] **Phase 7 — Write-up**: engagement-report draft in [`docs/case-study.md`](docs/case-study.md) — *measured results still to be filled in after the first eval run*
 - [ ] **Phase 8 — Customer-VPC deployment**: Terraform a private AWS VPC (no internet gateway on app subnets — egress impossible by construction); full stack on one EC2 instance, models staged before lockdown; SSM Session Manager access only; secrets in Parameter Store via instance IAM role; spin-up/tear-down, ~$12/mo only while running
 - [ ] **Stretch**: Proton Drive CLI backend, knowledge-graph view, weekly digest, smart-mode profile
 

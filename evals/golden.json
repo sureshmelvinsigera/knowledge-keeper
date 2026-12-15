@@ -1,0 +1,52 @@
+{
+  "description": "Golden set for sample-vault/. expected_sources = vault paths that must be retrieved; forbidden_sources must NOT be retrieved.",
+  "questions": [
+    {
+      "id": "jwt-current",
+      "question": "What did we decide about JWT rotation?",
+      "expected_sources": ["meetings/2026-03-14-architecture-review.md", "meetings/2026-08-10-standup-notes.md"],
+      "forbidden_sources": []
+    },
+    {
+      "id": "jwt-amendment",
+      "question": "How was the quarterly JWT key rotation amended and why?",
+      "expected_sources": ["meetings/2026-08-10-standup-notes.md"],
+      "forbidden_sources": []
+    },
+    {
+      "id": "payment-initial-design",
+      "question": "What was the initial design of the payment service?",
+      "expected_sources": ["designs/2025-08-20-payment-service-design.md"],
+      "forbidden_sources": []
+    },
+    {
+      "id": "payment-plan-of-record",
+      "question": "What is the plan of record for the payment service now?",
+      "expected_sources": ["meetings/2026-08-10-standup-notes.md"],
+      "forbidden_sources": []
+    },
+    {
+      "id": "temporal-2025-only",
+      "question": "What did we decide about the payment service?",
+      "from": "2025-01-01",
+      "to": "2025-12-31",
+      "expected_sources": ["designs/2025-08-20-payment-service-design.md"],
+      "forbidden_sources": ["meetings/2026-03-14-architecture-review.md", "meetings/2026-08-10-standup-notes.md"]
+    },
+    {
+      "id": "temporal-aug-2026",
+      "question": "What did we decide about the payment service?",
+      "from": "2026-08-01",
+      "to": "2026-08-31",
+      "expected_sources": ["meetings/2026-08-10-standup-notes.md"],
+      "forbidden_sources": ["designs/2025-08-20-payment-service-design.md"]
+    },
+    {
+      "id": "absence-graphql",
+      "question": "What did we decide about adopting GraphQL?",
+      "expected_sources": [],
+      "forbidden_sources": [],
+      "expect_no_answer": true
+    }
+  ]
+}
